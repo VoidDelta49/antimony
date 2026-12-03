@@ -40,13 +40,12 @@ ureq = "2"
 eframe = { version = "0.37", optional = true, default-features = false, features = [
     "accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11",
 ] }
-
-# Signals, to stop yt-dlp together with the processes it starts (ytdlp::stop).
 # Decoding thumbnails in the window. Only the formats YouTube serves.
 image = { version = "0.25", optional = true, default-features = false, features = [
     "jpeg", "png", "webp",
 ] }
 
+# Signals, to stop yt-dlp together with the processes it starts (ytdlp::stop).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -56,6 +55,17 @@ egui_kittest = { version = "0.37", features = ["eframe"] }
 # egui_kittest needs eframe with a renderer even in CLI-only (--no-default-features) test builds.
 eframe = { version = "0.37", default-features = false, features = ["glow"] }
 
+# Debug info for dependencies (egui, image, ...) made up most of an ~8 GB target/ folder.
+# Keep line numbers for our own code so backtraces still work; skip it for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 strip = true
 lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
