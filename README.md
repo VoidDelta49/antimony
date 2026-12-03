@@ -102,3 +102,7 @@ cargo test
 cargo clippy --all-targets
 cargo fmt
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
