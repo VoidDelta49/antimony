@@ -1,0 +1,61 @@
+[package]
+name = "antimony"
+version = "0.2.0"
+edition = "2021"
+description = "Easy-by-default, endlessly tweakable YouTube music/video downloader built on yt-dlp."
+license = "MIT"
+default-run = "antimony"
+
+[lib]
+path = "src/lib.rs"
+
+# The command-line tool and terminal menu.
+[[bin]]
+name = "antimony"
+path = "src/main.rs"
+
+# The desktop window. Build without it: cargo build --no-default-features
+[[bin]]
+name = "antimony-gui"
+path = "src/gui/main.rs"
+required-features = ["gui"]
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:image"]
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+console = "0.15"
+ctrlc = "3"
+dialoguer = "0.11"
+dirs = "5"
+indicatif = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+toml_edit = "0.22"
+ureq = "2"
+# glow (OpenGL) instead of the default wgpu: a much smaller binary that runs on older GPUs.
+eframe = { version = "0.37", optional = true, default-features = false, features = [
+    "accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11",
+] }
+
+# Signals, to stop yt-dlp together with the processes it starts (ytdlp::stop).
+# Decoding thumbnails in the window. Only the formats YouTube serves.
+image = { version = "0.25", optional = true, default-features = false, features = [
+    "jpeg", "png", "webp",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+# Headless tests of the window (src/gui/app.rs); no display needed.
+egui_kittest = { version = "0.37", features = ["eframe"] }
+# egui_kittest needs eframe with a renderer even in CLI-only (--no-default-features) test builds.
+eframe = { version = "0.37", default-features = false, features = ["glow"] }
+
+[profile.release]
+strip = true
+lto = true
