@@ -1,10 +1,17 @@
-# Builds antimony and antimony-gui for Linux, Windows and macOS, and publishes them as a
-# GitHub release. Runs when a version tag is pushed:
+# Builds antimony and antimony-gui for Linux, Windows and macOS, plus the Android app, and
+# publishes them as a GitHub release. Runs when a version tag is pushed:
 #
 #   git tag v0.2.0 && git push origin v0.2.0
 #
 # Linux builds on the oldest supported Ubuntu runner so the binaries need only an old
 # glibc and run on most distributions.
+#
+# Android APKs are signed with the key in these repository secrets (Settings > Secrets and
+# variables > Actions); see android/README.md for how to make one:
+#   ANDROID_KEYSTORE_BASE64   the keystore file, base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the APKs are signed with a throwaway debug key: they install, but each
+# release then has to be uninstalled before the next one can be installed.
 name: Release
 
 on:
@@ -84,9 +91,75 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ env.ASSET }}
 
+  android:
+    name: Build Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the tag matches Cargo.toml
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $version" >&2
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      # The runner image has the Android SDK and NDK installed.
+      - name: Use the preinstalled NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the APKs are signed with a throwaway debug key."
+          fi
+
+      - name: Test and build
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - name: Package
+        run: |
+          mkdir dist
+          for apk in android/app/build/outputs/apk/release/app-*-release.apk; do
+            abi=$(basename "$apk" | sed 's/^app-//; s/-release\.apk$//')
+            cp "$apk" "dist/antimony-$GITHUB_REF_NAME-android-$abi.apk"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+
   release:
     name: Publish release
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

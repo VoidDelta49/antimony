@@ -250,8 +250,14 @@ pub fn set_values(path: &Path, changes: &[(&str, Option<toml::Value>)]) -> Resul
 }
 
 pub fn expand(p: &str) -> PathBuf {
-    match (p.strip_prefix('~'), dirs::home_dir()) {
-        (Some(""), Some(home)) => home,
+    expand_with(p, dirs::home_dir().as_deref())
+}
+
+/// `expand` with an explicit home folder, for platforms where `$HOME` means nothing
+/// (Android apps keep `~` in their private storage).
+pub fn expand_with(p: &str, home: Option<&Path>) -> PathBuf {
+    match (p.strip_prefix('~'), home) {
+        (Some(""), Some(home)) => home.to_path_buf(),
         (Some(rest), Some(home)) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
         _ => PathBuf::from(p),
     }

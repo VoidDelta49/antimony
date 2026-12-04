@@ -16,6 +16,14 @@ something, it offers to fetch [yt-dlp](https://github.com/yt-dlp/yt-dlp) for you
 also need [ffmpeg](https://ffmpeg.org/) (`sudo pacman -S ffmpeg`, `sudo apt install ffmpeg`,
 `brew install ffmpeg`, or `winget install ffmpeg`).
 
+## On Android
+
+Get the APK from the releases page (`…-android-arm64-v8a.apk` fits almost every phone). In the
+YouTube app, tap **Share → antimony**, or copy a link and tap **Paste link**, then
+**Download**. yt-dlp and ffmpeg are built in, and files go to your Music or Movies folder.
+Settings, presets and the config file work as on a computer. See
+[android/README.md](android/README.md).
+
 ## Use the window
 
 Run `antimony-gui`, copy a YouTube link in your browser, and press **Ctrl+V** in the
@@ -102,6 +110,8 @@ cargo test
 cargo clippy --all-targets
 cargo fmt
 ```
+
+The Android app is in `android/` (Gradle; see [android/README.md](android/README.md)).
 
 ## License
 

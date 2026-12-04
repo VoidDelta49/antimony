@@ -407,7 +407,7 @@ pub fn compat_bitrate(quality: &str) -> String {
 }
 
 /// Arguments that make yt-dlp's output machine-readable for our progress display.
-fn ui_args() -> Vec<String> {
+pub fn ui_args() -> Vec<String> {
     vec![
         "--newline".into(),
         "--progress".into(),
@@ -447,6 +447,41 @@ fn shell_quote(s: &str) -> String {
     }
 }
 
+/// Split extra arguments like a shell would: spaces separate, quotes group.
+pub fn split_args(s: &str) -> std::result::Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote = None;
+    let mut in_word = false;
+    for c in s.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => cur.push(c),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                in_word = true;
+            }
+            None if c.is_whitespace() => {
+                if in_word {
+                    out.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            None => {
+                cur.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("A quote in the extra arguments isn't closed.".into());
+    }
+    if in_word {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
 // --- Finding links and looking them up -----------------------------------------
 
 /// The YouTube links in some pasted text, in order, without duplicates. Accepts links with
@@ -483,7 +518,7 @@ pub fn find_links(text: &str) -> Vec<String> {
 }
 
 /// What a link points to, shown before downloading it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Info {
     pub title: String,
     /// Channel name.
@@ -500,25 +535,12 @@ pub struct Info {
 /// `playlist` setting so a video-in-a-playlist link previews as what will be downloaded.
 pub fn lookup(bin: &Path, s: &Settings, url: &str) -> Result<Info> {
     let out = Command::new(bin)
-        .args(["-J", "--flat-playlist", "--no-warnings"])
-        .arg(if s.playlist {
-            "--yes-playlist"
-        } else {
-            "--no-playlist"
-        })
-        .args(&s.extra_args) // e.g. cookies or a proxy that the download will use too
-        .arg("--")
+        .args(lookup_args(s))
         .arg(url)
         .stdin(Stdio::null())
         .output()?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let msg = stderr
-            .lines()
-            .rev()
-            .find_map(|l| l.strip_prefix("ERROR: "))
-            .unwrap_or("yt-dlp couldn't read this link.");
-        return Err(Error::new(Kind::Download, friendly_error(msg), None));
+        return Err(lookup_error(&String::from_utf8_lossy(&out.stderr)));
     }
     parse_info(&String::from_utf8_lossy(&out.stdout)).ok_or_else(|| {
         Error::new(
@@ -527,6 +549,32 @@ pub fn lookup(bin: &Path, s: &Settings, url: &str) -> Result<Info> {
             None,
         )
     })
+}
+
+/// The arguments for [`lookup`], ending with `--`; the link goes last.
+pub fn lookup_args(s: &Settings) -> Vec<String> {
+    let mut a = strs(&["-J", "--flat-playlist", "--no-warnings"]);
+    a.push(
+        if s.playlist {
+            "--yes-playlist"
+        } else {
+            "--no-playlist"
+        }
+        .into(),
+    );
+    a.extend(s.extra_args.iter().cloned()); // e.g. cookies or a proxy the download will use too
+    a.push("--".into());
+    a
+}
+
+/// The error to show when a lookup fails, from yt-dlp's stderr.
+pub fn lookup_error(stderr: &str) -> Error {
+    let msg = stderr
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("ERROR: "))
+        .unwrap_or("yt-dlp couldn't read this link.");
+    Error::new(Kind::Download, friendly_error(msg), None)
 }
 
 /// Drop yt-dlp's "[youtube] abc123: " prefix, which means nothing to most people.
@@ -645,9 +693,11 @@ fn format_duration(secs: u64) -> String {
 // --- Running --------------------------------------------------------------------
 
 /// Something yt-dlp reported while downloading.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum Event {
     /// Bytes of the current file. `total` is yt-dlp's estimate when the exact size is unknown.
+    #[serde(rename_all = "snake_case")]
     Progress {
         title: String,
         downloaded: Option<u64>,
@@ -848,8 +898,15 @@ fn classify(status: ExitStatus, done: usize) -> Result<()> {
     if status.success() {
         return Ok(());
     }
-    if status.code().is_none() {
-        return Err(Error::cancelled()); // killed by a signal, e.g. Ctrl+C
+    // No exit code: killed by a signal, e.g. Ctrl+C.
+    outcome(status.code().is_none(), done)
+}
+
+/// What a failed yt-dlp run means, given how many files it finished. `killed` is for a run
+/// that ended without an exit code (stopped by a signal).
+pub fn outcome(killed: bool, done: usize) -> Result<()> {
+    if killed {
+        return Err(Error::cancelled());
     }
     if done == 0 {
         return Err(Error::new(
@@ -1001,6 +1058,17 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_args_like_a_shell() {
+        assert_eq!(
+            split_args(r#"--limit-rate 2M  --ppa "Merger:-x y" ''"#).unwrap(),
+            ["--limit-rate", "2M", "--ppa", "Merger:-x y", ""]
+        );
+        assert!(split_args("--x 'open").is_err());
+        assert!(split_args("   ").unwrap().is_empty());
+    }
+
     use crate::config::{parse, resolve, Partial};
 
     fn settings(toml: &str, preset: Option<&str>) -> Settings {

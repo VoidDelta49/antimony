@@ -1,0 +1,28 @@
+# JNI glue between the Android app and the antimony library. It only passes strings to
+# `antimony::mobile::call`; all logic (and its tests) lives in the library.
+#
+# Built by Gradle (`android/app/build.gradle.kts`, task `buildRust`) through cargo-ndk.
+[package]
+name = "antimony-android"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "antimony_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+antimony = { path = "../..", default-features = false }
+jni = { version = "0.21", default-features = false }
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
+
+# Not part of a workspace with the main crate: its own lock file and target folder.
+[workspace]

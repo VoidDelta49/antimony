@@ -16,7 +16,7 @@ use antimony::config::{self, expand, ConfigFile, Mode, Partial, Settings};
 use antimony::error::{Error, Kind};
 use antimony::fields::{compat_override, describe, display, parse_list, Edit, FIELDS};
 use antimony::presets;
-use antimony::ytdlp::{self, Event, Finished, Info};
+use antimony::ytdlp::{self, split_args, Event, Finished, Info};
 
 use crate::task::{self, Found, Kind as TaskKind, Lookups, Msg, Queue, Task};
 
@@ -1539,54 +1539,9 @@ fn open_path(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Split extra arguments like a shell would: spaces separate, quotes group.
-fn split_args(s: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quote = None;
-    let mut in_word = false;
-    for c in s.chars() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some(_) => cur.push(c),
-            None if c == '"' || c == '\'' => {
-                quote = Some(c);
-                in_word = true;
-            }
-            None if c.is_whitespace() => {
-                if in_word {
-                    out.push(std::mem::take(&mut cur));
-                    in_word = false;
-                }
-            }
-            None => {
-                cur.push(c);
-                in_word = true;
-            }
-        }
-    }
-    if quote.is_some() {
-        return Err("A quote in the extra arguments isn't closed.".into());
-    }
-    if in_word {
-        out.push(cur);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn splits_args_like_a_shell() {
-        assert_eq!(
-            split_args(r#"--limit-rate 2M  --ppa "Merger:-x y" ''"#).unwrap(),
-            ["--limit-rate", "2M", "--ppa", "Merger:-x y", ""]
-        );
-        assert!(split_args("--x 'open").is_err());
-        assert!(split_args("   ").unwrap().is_empty());
-    }
 
     /// Drive the real window headlessly against a fake yt-dlp that prints what antimony
     /// asks for (JSON for `-J` lookups, `antimony-*` lines for downloads), so no network

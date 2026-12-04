@@ -105,6 +105,25 @@ pub fn parse_list(text: &str) -> toml::Value {
     )
 }
 
+/// Turn text typed for a field into its value, following the field's editor: numbers for
+/// `Number`, `true`/`false` (or `on`/`off`) for `Toggle`, comma-separated for `List`.
+/// `None` when the text doesn't fit, or for a key that isn't in [`FIELDS`].
+pub fn parse_input(key: &str, text: &str) -> Option<toml::Value> {
+    let (_, _, edit) = FIELDS.iter().find(|(k, _, _)| *k == key)?;
+    let text = text.trim();
+    Some(match edit {
+        Edit::Choice(opts) => toml::Value::String(opts.iter().find(|o| **o == text)?.to_string()),
+        Edit::Number(_) => toml::Value::Integer(text.parse().ok()?),
+        Edit::Toggle => toml::Value::Boolean(match text {
+            "true" | "on" => true,
+            "false" | "off" => false,
+            _ => return None,
+        }),
+        Edit::Text => toml::Value::String(text.into()),
+        Edit::List => parse_list(text),
+    })
+}
+
 /// One-line description of what a download will produce, e.g. "mp3, best quality".
 pub fn describe(s: &Settings) -> String {
     let value = toml::Value::try_from(s).expect("settings serialize");
@@ -165,6 +184,21 @@ mod tests {
         assert_eq!(display("audio_quality", &String("320".into())), "320 kbps");
         assert_eq!(display("playlist", &Boolean(true)), "on");
         assert_eq!(display("archive_file", &String("".into())), "(off)");
+    }
+
+    #[test]
+    fn typed_input() {
+        use toml::Value::*;
+        assert_eq!(parse_input("max_height", " 720 "), Some(Integer(720)));
+        assert_eq!(parse_input("max_height", "tall"), None);
+        assert_eq!(parse_input("playlist", "off"), Some(Boolean(false)));
+        assert_eq!(
+            parse_input("audio_format", "opus"),
+            Some(String("opus".into()))
+        );
+        assert_eq!(parse_input("audio_format", "ogg"), None);
+        assert_eq!(parse_input("audio_dir", "~/M"), Some(String("~/M".into())));
+        assert_eq!(parse_input("extra_args", "x"), None);
     }
 
     #[test]

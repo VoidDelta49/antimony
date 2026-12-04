@@ -22,10 +22,11 @@ When the two conflict, keep the simple path simple and put the power behind a fl
 config key, or the "Edit config file (advanced)" menu entry. Never make a beginner answer a
 question they don't care about.
 
-There are two front ends over one library: the `antimony` CLI/terminal menu, and the
-`antimony-gui` desktop window (egui/eframe, behind the default-on `gui` cargo feature). Keep
-download logic in the library (`src/lib.rs` and its modules), never in `main.rs`, `menu.rs`
-or `src/gui/`.
+There are three front ends over one library: the `antimony` CLI/terminal menu, the
+`antimony-gui` desktop window (egui/eframe, behind the default-on `gui` cargo feature), and
+the Android app in `android/` (Kotlin + Jetpack Compose, calling the library through JNI).
+Keep download logic in the library (`src/lib.rs` and its modules), never in `main.rs`,
+`menu.rs`, `src/gui/` or the Kotlin code.
 
 ## Tech stack and why
 
@@ -55,12 +56,22 @@ src/
   presets.rs  # built-in presets, written as TOML strings
   ytdlp.rs    # locate/install/update yt-dlp, settings_args (pure), run_events + terminal Ui
   error.rs    # Error { kind, msg, hint } with stable exit codes; "did you mean" helper
+  mobile.rs   # the Android app's view of the library: call(method, json) -> json
   main.rs     # `antimony` binary: clap flags, chooses menu vs direct download, applies -f/-o
   menu.rs     # terminal menu (CLI binary only)
   gui/
     main.rs   # `antimony-gui` binary: arg parsing (-c, links to pre-fill), window setup
     app.rs    # the window: Download (paste list) / Settings / Tools tabs; headless tests
     task.rs   # background work: the download queue, title lookups, yt-dlp install/update
+android/      # the Android app (Gradle project; see android/README.md)
+  rust/       # JNI glue crate (own Cargo.lock, not a workspace member): passes strings to mobile::call
+  app/src/main/java/app/antimony/
+    Core.kt       # typed wrappers over Native.call (the library)
+    Engine.kt     # runs the bundled yt-dlp/ffmpeg (youtubedl-android)
+    Downloads.kt  # link list + queue; DownloadService keeps it alive in the background
+    MediaSaver.kt # moves finished files from private staging into shared storage (MediaStore)
+    ui/           # Compose screens: Download / Settings / Tools, config editor
+  app/src/test/   # Robolectric tests: real screens + real library on the JVM, saves screenshots
 ```
 
 ### How it fits together
@@ -97,6 +108,14 @@ src/
   so with a deep folder it can cut the title off entirely.
 - The menu saves settings with `config::set_values`, which edits the TOML file in place
   through `toml_edit` and validates the result before writing.
+- Android: the app bundles yt-dlp (with Python) and ffmpeg via youtubedl-android, so it can't
+  use `run_events`/`lookup` (no executable to spawn). Instead `mobile::call` hands it the
+  arguments (`plan`: `ui_args` + `settings_args` + `--`; `lookup_args`) and interprets the
+  output (`parse_line`, `lookup_result`, `outcome`). yt-dlp writes to a private staging folder
+  and `MediaSaver` moves each `Done` file to `mobile::shared_dir(audio_dir/video_dir)`, since
+  Android only allows its standard folders (`~/Videos` → `Movies`). `~` is the app's private
+  storage (`config::expand_with`). Add new library entry points to `mobile::dispatch` with a
+  test there; keep `Core.kt` a thin typed wrapper.
 
 ### Adding a setting
 
@@ -127,12 +146,16 @@ cargo clippy --all-targets  # should report no warnings (also with --no-default-
 cargo fmt
 cargo build --release       # small, stripped binaries → target/release/
 cargo build --no-default-features   # CLI only, skips compiling egui
+cd android && ./gradlew testDebugUnitTest assembleDebug -Pantimony.abis=arm64-v8a  # Android (needs SDK/NDK + cargo-ndk)
 ```
 
 - Keep tests offline. `settings_args`, config parsing/merging, preset parsing, and progress
   line parsing are all pure and easy to test. Window tests (`gui/app.rs`) point
   `ytdlp_path` at a fake shell script that prints the `antimony-*` lines. Their
   accessibility check fails on unlabeled widgets, so use `.labelled_by(label.id)`.
+- Android tests (`android/app/src/test`) run under Robolectric with the library built for the
+  host (`buildRustHost`) and write PNGs of each screen to `android/app/build/screenshots/`;
+  look at them after UI changes. There's no emulator in CI.
 - For manual end-to-end checks without touching the real config or data dirs, set
   `XDG_CONFIG_HOME` and `XDG_DATA_HOME` to a temporary directory. For real downloads, use
   freely licensed videos (e.g. Blender's Big Buck Bunny, `aqz-KE-bpKQ`).
