@@ -4,7 +4,7 @@
 # Built by Gradle (`android/app/build.gradle.kts`, task `buildRust`) through cargo-ndk.
 [package]
 name = "antimony-android"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 publish = false

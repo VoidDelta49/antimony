@@ -246,7 +246,14 @@ fun DownloadScreen(model: AppModel, modifier: Modifier = Modifier) {
                 item { EmptyState() }
             }
             items(items, key = { it.id }) { item ->
-                LinkCard(item, onRemove = { Downloads.remove(item.id) }, onOpen = { open(context, it) })
+                LinkCard(
+                    item,
+                    onRemove = { Downloads.remove(item.id) },
+                    onOpen = { open(context, it) },
+                    onShare = { share(context, it) },
+                    // "Download" retries everything not yet done, this one included.
+                    onRetry = if (running) null else startAll,
+                )
             }
             item { Advanced(model, extra, plan.getOrNull()?.command) }
         }
@@ -263,6 +270,17 @@ fun DownloadScreen(model: AppModel, modifier: Modifier = Modifier) {
 private fun clipboardText(context: Context): String? {
     val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
     return (0 until clip.itemCount).joinToString("\n") { clip.getItemAt(it).coerceToText(context).toString() }
+}
+
+/** Send a finished file to another app (messaging, Bluetooth, Drive...). */
+private fun share(context: Context, file: SavedFile) {
+    val uri = file.uri ?: return
+    val send = Intent(Intent.ACTION_SEND).setType(file.mime)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(
+        Intent.createChooser(send, file.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 private fun open(context: Context, file: SavedFile) {
@@ -375,7 +393,13 @@ private fun EmptyState() {
 }
 
 @Composable
-private fun LinkCard(item: Item, onRemove: () -> Unit, onOpen: (SavedFile) -> Unit) {
+private fun LinkCard(
+    item: Item,
+    onRemove: () -> Unit,
+    onOpen: (SavedFile) -> Unit,
+    onShare: (SavedFile) -> Unit,
+    onRetry: (() -> Unit)?,
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -390,6 +414,8 @@ private fun LinkCard(item: Item, onRemove: () -> Unit, onOpen: (SavedFile) -> Un
                     )
                     val sub = when {
                         item.lookingUp -> "Looking up…"
+                        // Shown once: the download error below says the same.
+                        item.lookupError != null && item.error?.msg == item.lookupError -> null
                         item.lookupError != null -> item.lookupError
                         else -> item.info?.let { info ->
                             listOfNotNull(
@@ -415,7 +441,7 @@ private fun LinkCard(item: Item, onRemove: () -> Unit, onOpen: (SavedFile) -> Un
                 }
                 IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, contentDescription = "Remove from list") }
             }
-            StatusLine(item, onOpen)
+            StatusLine(item, onOpen, onShare, onRetry)
         }
     }
 }
@@ -444,7 +470,12 @@ private fun Thumbnail(item: Item, modifier: Modifier) {
 }
 
 @Composable
-private fun StatusLine(item: Item, onOpen: (SavedFile) -> Unit) {
+private fun StatusLine(
+    item: Item,
+    onOpen: (SavedFile) -> Unit,
+    onShare: (SavedFile) -> Unit,
+    onRetry: (() -> Unit)?,
+) {
     val small = MaterialTheme.typography.bodySmall
     when (item.status) {
         Status.Idle -> {}
@@ -480,11 +511,19 @@ private fun StatusLine(item: Item, onOpen: (SavedFile) -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 val one = saved.singleOrNull()
-                if (one?.uri != null) TextButton(onClick = { onOpen(one) }) { Text("Open") }
+                if (one?.uri != null) {
+                    TextButton(onClick = { onShare(one) }) { Text("Share") }
+                    TextButton(onClick = { onOpen(one) }) { Text("Open") }
+                }
             }
             item.error?.let { ErrorText(it.msg, it.hint) }
         }
-        Status.Failed -> item.error?.let { ErrorText(it.msg, it.hint) }
+        Status.Failed -> {
+            item.error?.let { ErrorText(it.msg, it.hint) }
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) { Text("Try again") }
+            }
+        }
         Status.Stopped -> Text(
             "Stopped. Tap Download to start it again.",
             style = small,

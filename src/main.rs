@@ -193,7 +193,7 @@ fn read_batch_file(path: &str) -> Result<Vec<String>> {
         let line = line?;
         let line = line.trim();
         if !line.is_empty() && !line.starts_with('#') {
-            urls.push(line.to_string());
+            urls.push(ytdlp::normalize_link(line));
         }
     }
     Ok(urls)
@@ -213,7 +213,7 @@ fn real_main(cli: &Cli) -> Result<()> {
         return ytdlp::update(&config::resolve(&file, None, &Partial::default())?);
     }
 
-    let mut urls = cli.urls.clone();
+    let mut urls: Vec<String> = cli.urls.iter().map(|u| ytdlp::normalize_link(u)).collect();
     if let Some(batch) = &cli.batch_file {
         urls.extend(read_batch_file(batch)?);
     }

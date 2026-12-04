@@ -100,6 +100,7 @@ class DownloadService : Service() {
     companion object {
         private const val CHANNEL = "downloads"
         private const val NOTIFICATION_ID = 1
+        private const val DONE_ID = 2
         private const val ACTION_STOP = "app.antimony.STOP"
 
         fun createChannel(context: Context) {
@@ -110,6 +111,28 @@ class DownloadService : Service() {
                     },
                 )
             }
+        }
+
+        /**
+         * "All done" once the queue finishes, for when antimony is in the background.
+         * Tapping it opens the list.
+         */
+        fun finished(context: Context, text: String) {
+            val manager = NotificationManagerCompat.from(context)
+            if (!manager.areNotificationsEnabled()) return
+            val notification = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(text)
+                .setAutoCancel(true)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        context, 0,
+                        Intent(context, MainActivity::class.java).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .build()
+            runCatching { manager.notify(DONE_ID, notification) }
         }
 
         fun start(context: Context) {

@@ -61,6 +61,10 @@ object Downloads {
     @Volatile
     private var current: Long? = null
 
+    /** Whether antimony is on screen; set by [MainActivity]. */
+    @Volatile
+    var visible = false
+
     /** Replace the list, for tests and previews. */
     fun show(items: List<Item>, notice: Notice? = null) {
         _items.value = items
@@ -157,12 +161,14 @@ object Downloads {
                     skipped += result.count { it.skipped }
                     if (_items.value.firstOrNull { it.id == next.id }?.status == Status.Failed) failed++
                 }
-                _notice.value = when {
+                val done = when {
                     _stopping.value -> Notice("Stopped. $files finished; the rest are still in the list.")
                     failed > 0 -> Notice("$files saved, $failed didn't work. See the list for why.", ok = false)
                     files == 0 && skipped > 0 -> Notice("Nothing new to download. Files you already have are skipped.")
                     else -> Notice("All done: $files file${if (files == 1) "" else "s"} saved.")
                 }
+                _notice.value = done
+                if (!_stopping.value && !visible) DownloadService.finished(app, done.text)
             } catch (e: AntimonyError) {
                 _notice.value = Notice(e.msg, e.hint, ok = false)
             } finally {

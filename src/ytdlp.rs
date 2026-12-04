@@ -517,6 +517,18 @@ pub fn find_links(text: &str) -> Vec<String> {
     out
 }
 
+/// A link as given on the command line, ready for yt-dlp: a YouTube link typed without
+/// `https://` (e.g. `youtu.be/abc`) gets it added. Anything else is passed through as it
+/// is, since yt-dlp handles other sites too.
+pub fn normalize_link(arg: &str) -> String {
+    if !arg.contains("://") {
+        if let [link] = find_links(arg).as_slice() {
+            return link.clone();
+        }
+    }
+    arg.to_string()
+}
+
 /// What a link points to, shown before downloading it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Info {
@@ -1144,6 +1156,21 @@ mod tests {
             ]
         );
         assert!(find_links("hello there").is_empty());
+    }
+
+    #[test]
+    fn normalizes_command_line_links() {
+        assert_eq!(normalize_link("youtu.be/abc"), "https://youtu.be/abc");
+        assert_eq!(
+            normalize_link("www.youtube.com/watch?v=x"),
+            "https://www.youtube.com/watch?v=x"
+        );
+        assert_eq!(
+            normalize_link("https://youtu.be/abc"),
+            "https://youtu.be/abc"
+        );
+        assert_eq!(normalize_link("https://vimeo.com/1"), "https://vimeo.com/1");
+        assert_eq!(normalize_link("ytsearch:song"), "ytsearch:song");
     }
 
     #[test]

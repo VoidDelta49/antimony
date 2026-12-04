@@ -72,15 +72,31 @@ fn download(file: &ConfigFile, preset: Option<&str>, mode: Option<Mode>) -> Resu
         Some(Mode::Audio) => "song",
         None => "video or song",
     };
-    let input: String = Input::with_theme(&theme())
-        .with_prompt(format!(
-            "Paste a YouTube link to the {what} or playlist (empty to go back)"
-        ))
-        .allow_empty(true)
-        .interact_text()?;
-    let urls: Vec<String> = input.split_whitespace().map(String::from).collect();
-    if urls.is_empty() {
-        return Ok(());
+    // Anything pasted is fine: one link or several, with or without https://, or a whole
+    // message with links in it.
+    let urls = loop {
+        let input: String = Input::with_theme(&theme())
+            .with_prompt(format!(
+                "Paste a YouTube link to the {what} or playlist (empty to go back)"
+            ))
+            .allow_empty(true)
+            .interact_text()?;
+        if input.trim().is_empty() {
+            return Ok(());
+        }
+        let urls = ytdlp::find_links(&input);
+        if !urls.is_empty() {
+            break urls;
+        }
+        Error::new(
+            Kind::Usage,
+            "There's no YouTube link in that.",
+            Some("Copy the link from your browser's address bar or YouTube's Share button."),
+        )
+        .report(false);
+    };
+    if urls.len() > 1 {
+        eprintln!("{}", style(format!("{} links", urls.len())).dim());
     }
     let s = config::resolve(
         file,

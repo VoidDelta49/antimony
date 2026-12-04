@@ -45,7 +45,7 @@ it's done. Links you paste during a download join the queue.
 ```
 $ antimony
 
-  antimony 0.2.0  YouTube music & video downloader
+  antimony 0.3.0  YouTube music & video downloader
 
 ? What would you like to do? ›
 ❯ Download music

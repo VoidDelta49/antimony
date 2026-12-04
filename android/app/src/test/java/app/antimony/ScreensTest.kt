@@ -113,6 +113,9 @@ class ScreensTest {
         )
         compose.setContent { AntimonyTheme { MainScreen(model, MutableStateFlow(0)) } }
         snap("1-download")
+        // A failed link offers to try again.
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Try again"))
+        snap("1b-download-failed")
 
         Downloads.show(emptyList(), Notice("That's already in the list."))
         snap("2-download-empty")

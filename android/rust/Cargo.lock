@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "antimony"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "console",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "antimony-android"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "antimony",
  "jni",
